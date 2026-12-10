@@ -114,6 +114,28 @@ class DeskData:
         settings = replace(self.companions[key])
         return settings, read_pet_media(self.image_path(key, settings.gif))
 
+    def delete_companion(self, key):
+        """Remove the favorite and return whether its private image was cleaned up."""
+        if key not in self.companions:
+            return True
+        previous = self.companions.copy()
+        previous_second = self.second_pet_id
+        settings = self.companions.pop(key)
+        if self.second_pet_id == key:
+            self.second_pet_id = ""
+        try:
+            self.write()
+        except OSError:
+            self.companions = previous
+            self.second_pet_id = previous_second
+            raise
+
+        try:
+            self.image_path(key, settings.gif).unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
+
     def save_outfit(self, name, items):
         name = name.strip()
         if not 1 <= len(name) <= 30:
@@ -144,6 +166,21 @@ class DeskData:
         if self.pinned == key:
             self.pinned = ""
         self.write()
+
+    def delete_memo(self, key):
+        if key not in self.notes:
+            return
+        previous = self.notes.copy()
+        previous_pinned = self.pinned
+        del self.notes[key]
+        if self.pinned == key:
+            self.pinned = ""
+        try:
+            self.write()
+        except OSError:
+            self.notes = previous
+            self.pinned = previous_pinned
+            raise
 
     def save_reflection(self, day, text):
         key = day.isoformat()

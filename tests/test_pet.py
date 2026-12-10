@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
@@ -224,6 +225,26 @@ class DeskDataTests(unittest.TestCase):
             desk.path.write_text('{"second_pet_id":"missing","companions":{}}', encoding="utf-8")
             self.assertEqual(DeskData(temporary).second_pet_id, "")
 
+    def test_delete_favorite_clears_second_pet_and_its_managed_image(self):
+        with TemporaryDirectory() as temporary:
+            desk = DeskData(temporary)
+            image = Image.new("RGBA", (5, 5), "white")
+            keep = desk.favorite(Settings(name="保留"), image)
+            delete = desk.favorite(Settings(name="第二只"), image)
+            desk.set_second_pet(delete)
+            with patch.object(desk, "write", side_effect=OSError("write failed")):
+                with self.assertRaises(OSError):
+                    desk.delete_companion(delete)
+            self.assertEqual(desk.second_pet_id, delete)
+            self.assertTrue(desk.image_path(delete).is_file())
+
+            self.assertTrue(desk.delete_companion(delete))
+            reopened = DeskData(temporary)
+            self.assertEqual(set(reopened.companions), {keep})
+            self.assertEqual(reopened.second_pet_id, "")
+            self.assertFalse(reopened.image_path(delete).exists())
+            self.assertTrue(reopened.image_path(keep).is_file())
+
     def test_companions_restore_distinct_images_positions_and_accessories(self):
         with TemporaryDirectory() as temporary:
             desk = DeskData(temporary)
@@ -252,6 +273,22 @@ class DeskDataTests(unittest.TestCase):
             reopened = DeskData(temporary)
             self.assertTrue(reopened.notes[first].done)
             self.assertFalse(reopened.notes[second].done)
+            self.assertEqual(reopened.pinned, "")
+
+    def test_delete_pinned_memo_updates_the_list_and_clears_the_pin(self):
+        with TemporaryDirectory() as temporary:
+            desk = DeskData(temporary)
+            keep = desk.add_memo("保留")
+            delete = desk.add_memo("删除")
+            with patch.object(desk, "write", side_effect=OSError("write failed")):
+                with self.assertRaises(OSError):
+                    desk.delete_memo(delete)
+            self.assertIn(delete, desk.notes)
+            self.assertEqual(desk.pinned, delete)
+
+            desk.delete_memo(delete)
+            reopened = DeskData(temporary)
+            self.assertEqual(set(reopened.notes), {keep})
             self.assertEqual(reopened.pinned, "")
 
     def test_journal_preserves_reflections_by_day_and_crosses_year_boundary(self):

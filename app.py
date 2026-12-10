@@ -747,6 +747,19 @@ class Studio:
         self.status.configure(text=f"已收藏「{self.settings.name}」。")
         return self.settings.pet_id
 
+    def delete_companion(self, key):
+        active_main = self.settings.pet_id == key
+        if active_main and self.settings.custom_image:
+            self.profile.save_image(self.media.first, self.media.gif)
+        image_removed = self.desk.delete_companion(key)
+        if active_main:
+            self.settings.pet_id = ""
+            self.persist()
+        if self.second is not None and self.second.settings.pet_id == key:
+            self.second.destroy()
+            self.second = None
+        return image_removed
+
     def activate_companion(self, key):
         from_second = self.second is not None and self.second.settings.pet_id == key
         if from_second:

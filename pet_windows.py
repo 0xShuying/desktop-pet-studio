@@ -3,7 +3,7 @@
 import calendar
 from datetime import date, datetime
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from pet_core import current_outfit
 from pet_data import adjacent_month, sessions_by_day
@@ -41,12 +41,12 @@ class PetWindows:
         return window, body
 
     def collection(self):
-        panel = self.open("桌宠收藏夹", "570x380")
+        panel = self.open("桌宠收藏夹", "650x380")
         if panel is None:
             return
         window, body = panel
         ttk.Label(body, text="双击切换主桌宠，或选另一只作为第二只上桌。", foreground=MUTED).pack(anchor="w", pady=(0, 7))
-        tree = ttk.Treeview(body, columns=("name", "size", "accessory"), show="headings", height=8)
+        tree = ttk.Treeview(body, columns=("name", "size", "accessory"), show="headings", height=8, selectmode="browse")
         for key, title, width in (("name", "名字", 225), ("size", "大小", 105), ("accessory", "配件", 105)):
             tree.heading(key, text=title)
             tree.column(key, width=width, anchor="w")
@@ -66,6 +66,10 @@ class PetWindows:
             shown = f"第二只 · {self.studio.second.settings.name}" if self.studio.second else "第二只未上桌"
             status.configure(text=f"已收藏 {len(keys)} 只桌宠   ·   {shown}")
             remove_second.configure(state="normal" if self.studio.second else "disabled")
+            update_delete_state()
+
+        def update_delete_state(_event=None):
+            delete_button.configure(state="normal" if tree.selection() else "disabled")
 
         def add():
             key = self.studio.favorite_pet()
@@ -90,6 +94,26 @@ class PetWindows:
             if self.studio.hide_second():
                 refresh(selected[0] if selected else "")
 
+        def delete():
+            selected = tree.selection()
+            if not selected:
+                return
+            key = selected[0]
+            name = self.data.companions[key].name
+            message = f"删除「{name}」的收藏？"
+            if self.data.second_pet_id == key:
+                message += "\n这只桌宠也会从桌面收回。"
+            if not messagebox.askyesno("删除收藏", message, icon="warning", default="no", parent=window):
+                return
+            try:
+                image_removed = self.studio.delete_companion(key)
+            except OSError as error:
+                messagebox.showerror("删除收藏失败", str(error), parent=window)
+                return
+            refresh()
+            if not image_removed:
+                status.configure(text="已删除收藏，图片副本暂未清理。")
+
         def on_focus(event):
             if event.widget is window:
                 selected = tree.selection()
@@ -102,8 +126,11 @@ class PetWindows:
         ttk.Button(actions, text="作为第二只上桌", command=bring_second).pack(side="left", padx=(0, 6))
         remove_second = ttk.Button(actions, text="收回第二只", command=recall_second)
         remove_second.pack(side="left")
+        delete_button = ttk.Button(actions, text="删除收藏", command=delete)
+        delete_button.pack(side="right", padx=(6, 0))
         status.pack(anchor="w")
         tree.bind("<Double-1>", activate)
+        tree.bind("<<TreeviewSelect>>", update_delete_state)
         window.bind("<FocusIn>", on_focus)
         refresh(self.studio.settings.pet_id)
 
@@ -111,14 +138,14 @@ class PetWindows:
         panel = self.open("桌宠便签", "540x390")
         if panel is None:
             return
-        _, body = panel
+        window, body = panel
         source = tk.StringVar()
         row = ttk.Frame(body)
         row.pack(fill="x", pady=(0, 8))
         entry = ttk.Entry(row, textvariable=source)
         entry.pack(side="left", fill="x", expand=True)
         status = ttk.Label(body, foreground=MUTED)
-        tree = ttk.Treeview(body, columns=("memo", "status"), show="headings", height=8)
+        tree = ttk.Treeview(body, columns=("memo", "status"), show="headings", height=8, selectmode="browse")
         tree.heading("memo", text="便签")
         tree.heading("status", text="状态")
         tree.column("memo", width=345)
@@ -133,7 +160,11 @@ class PetWindows:
             keys = tree.get_children()
             if keys:
                 tree.selection_set(selected if selected in keys else keys[0])
+            update_delete_state()
             self.sync_memo()
+
+        def update_delete_state(_event=None):
+            delete_button.configure(state="normal" if tree.selection() else "disabled")
 
         def add(_event=None):
             text = source.get().strip()
@@ -165,14 +196,31 @@ class PetWindows:
             self.data.pin_memo("")
             refresh()
 
+        def delete():
+            selected = tree.selection()
+            if not selected or not messagebox.askyesno(
+                "删除便签", "删除所选便签？", icon="warning", default="no", parent=window,
+            ):
+                return
+            try:
+                self.data.delete_memo(selected[0])
+            except OSError as error:
+                messagebox.showerror("删除便签失败", str(error), parent=window)
+                return
+            status.configure(text="便签已删除。")
+            refresh()
+
         ttk.Button(row, text="添加便签", command=add).pack(side="left", padx=(7, 0))
         tree.pack(fill="both", expand=True)
         actions = ttk.Frame(body)
         actions.pack(fill="x", pady=(8, 5))
         for title, action in (("贴在桌宠边", pin), ("标为完成", finish), ("收起便签", unpin)):
             ttk.Button(actions, text=title, command=action).pack(side="left", padx=(0, 5))
+        delete_button = ttk.Button(actions, text="删除便签", command=delete)
+        delete_button.pack(side="right")
         status.pack(anchor="w")
         entry.bind("<Return>", add)
+        tree.bind("<<TreeviewSelect>>", update_delete_state)
         refresh()
         entry.focus_set()
 
